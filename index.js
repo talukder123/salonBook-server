@@ -154,28 +154,42 @@ app.post("/stripe-webhook", express.raw({ type: "application/json" }),
 
 
 // middleware!
-app.use(cors({
-  origin: "http://localhost:3000",
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: [
+      "http://localhost:3000",
+      "https://saloonbook-client-zeta.vercel.app",
+    ],
+    credentials: true,
+  })
+);
 
 
 app.use(express.json())
 
 const client = new MongoClient(process.env.MONGO_DB_URI);
 
+let clientPromise;
+
 export async function connectToMongoDB() {
+  if (!clientPromise) {
+    clientPromise = client.connect().catch((err) => {
+      clientPromise = null;
+      throw err;
+    });
+  }
+
   try {
-    await client.connect();
-    console.log("You successfully connected to MongoDB!");
+    await clientPromise;
     return client;
   } catch (err) {
-    console.dir(err);
+    console.error("MongoDB Connection Error:", err);
+    throw err;
   }
 }
 
-const mongoClient = await connectToMongoDB()
-const db = mongoClient.db("salonBook")
+const mongoClient = await connectToMongoDB();
+const db = mongoClient.db("salonBook");
 
 app.locals.db = db;
 // Database collections --
@@ -422,6 +436,10 @@ const processFailedPayment = async (session) => {
   }
 };
 
+
+app.get('/', (req, res) => {
+  res.send("BACKEND on LIVE")
+})
 
 
 app.post("/payment/checkout-verify", verifyToken, verifyActiveUser, verifyCustomer, async (req, res) => {
@@ -1976,74 +1994,67 @@ app.get("/admin/transactions", verifyToken, verifyActiveUser, verifyAdmin,
 
 
 app.get("/customer/dashboard-overview", verifyToken, verifyActiveUser, verifyCustomer, async (req, res) => {
-    try {
-      // Supports the original Better Auth JWT payload
-      const customerId = req.user?.user?.id || req.user?.id;
+  try {
+    // Supports the original Better Auth JWT payload
+    const customerId = req.user?.user?.id || req.user?.id;
 
-      if (!customerId) {
-        return res.status(401).send({
-          success: false,
-          message: "Customer ID not found.",
-        });
-      }
-
-      const [stats] = await appointmentsCollection
-        .aggregate([
-          {
-            $match: {
-              customerId: customerId.toString(),
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalAppointments: { $sum: 1 },
-              pendingAppointments: {
-                $sum: {
-                  $cond: [{ $eq: ["$status", "pending"] }, 1, 0],
-                },
-              },
-              confirmedAppointments: {
-                $sum: {
-                  $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0],
-                },
-              },
-              cancelledAppointments: {
-                $sum: {
-                  $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0],
-                },
-              },
-            },
-          },
-        ])
-        .toArray();
-
-      res.status(200).send({
-        success: true,
-        data: stats || {
-          totalAppointments: 0,
-          pendingAppointments: 0,
-          confirmedAppointments: 0,
-          cancelledAppointments: 0,
-        },
-      });
-    } catch (error) {
-      console.error("Customer Dashboard Error:", error);
-
-      res.status(500).send({
+    if (!customerId) {
+      return res.status(401).send({
         success: false,
-        message: "Failed to fetch dashboard overview.",
+        message: "Customer ID not found.",
       });
     }
+
+    const [stats] = await appointmentsCollection
+      .aggregate([
+        {
+          $match: {
+            customerId: customerId.toString(),
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalAppointments: { $sum: 1 },
+            pendingAppointments: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "pending"] }, 1, 0],
+              },
+            },
+            confirmedAppointments: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0],
+              },
+            },
+            cancelledAppointments: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0],
+              },
+            },
+          },
+        },
+      ])
+      .toArray();
+
+    res.status(200).send({
+      success: true,
+      data: stats || {
+        totalAppointments: 0,
+        pendingAppointments: 0,
+        confirmedAppointments: 0,
+        cancelledAppointments: 0,
+      },
+    });
+  } catch (error) {
+    console.error("Customer Dashboard Error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to fetch dashboard overview.",
+    });
   }
+}
 );
 
 
-
-
-
-const PORT = Number(process.env.PORT) || 5000;
-
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+export default app;

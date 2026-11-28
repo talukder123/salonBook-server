@@ -1,9 +1,13 @@
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
-const JWKS = createRemoteJWKSet(
-  new URL(`${process.env.BETTER_AUTH_URL}/api/auth/jwks`)
-);
+const JWKS_URL = `${process.env.BETTER_AUTH_URL}/api/auth/jwks`;
+
+const JWKS = createRemoteJWKSet(new URL(JWKS_URL), {
+  timeoutDuration: 10000,
+  cooldownDuration: 5000,
+  cacheMaxAge: 600000,
+});
 
 const verifyToken = async (req, res, next) => {
   try {
@@ -21,11 +25,13 @@ const verifyToken = async (req, res, next) => {
 
     req.user = payload;
 
-    console.log("JWT PAYLOAD:", payload);
-
     next();
   } catch (error) {
-    console.error("JWT Verification Error:", error.message);
+    console.error("JWT Verification Error:", {
+      message: error.message,
+      code: error.code,
+      url: JWKS_URL,
+    });
 
     return res.status(401).json({
       message: "Invalid or expired token",

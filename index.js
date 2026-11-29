@@ -841,6 +841,126 @@ app.delete('/services/:id', verifyToken, verifyActiveUser, verifyAdmin, async (r
   }
 });
 
+// for admin manage services
+// GET /admin/services
+
+app.get(
+  '/admin/services',
+  verifyToken,
+  verifyActiveUser,
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const { status, category, search, sort } = req.query;
+
+      const categories = [
+        "Haircut & Styling",
+        "Hair Coloring",
+        "Hair Treatment",
+        "Facial & Skincare",
+        "Makeup",
+        "Manicure & Pedicure",
+        "Spa & Massage",
+      ];
+
+      // Validate status
+      if (
+        status !== undefined &&
+        !['active', 'inactive', 'all'].includes(status)
+      ) {
+        return res.status(400).send({
+          success: false,
+          message: 'Invalid status.',
+        });
+      }
+
+      // Validate category
+      if (
+        category !== undefined &&
+        category !== 'all' &&
+        !categories.includes(category)
+      ) {
+        return res.status(400).send({
+          success: false,
+          message: 'Invalid category.',
+        });
+      }
+
+      // Validate search
+      if (
+        search !== undefined &&
+        (typeof search !== 'string' || search.trim().length > 100)
+      ) {
+        return res.status(400).send({
+          success: false,
+          message: 'Invalid search value.',
+        });
+      }
+
+      // Validate sort
+      if (
+        sort !== undefined &&
+        !['price-asc', 'price-desc', 'newest', 'oldest'].includes(sort)
+      ) {
+        return res.status(400).send({
+          success: false,
+          message: 'Invalid sort option.',
+        });
+      }
+
+      // Build query
+      const query = {};
+
+      if (status && status !== 'all') {
+        query.status = status;
+      }
+
+      if (category && category !== 'all') {
+        query.category = category;
+      }
+
+      if (search?.trim()) {
+        query.serviceName = {
+          $regex: search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          $options: 'i',
+        };
+      }
+
+      // Sorting
+      const sortOptions = {
+        'price-asc': { price: 1 },
+        'price-desc': { price: -1 },
+        newest: { createdAt: -1 },
+        oldest: { createdAt: 1 },
+      };
+
+      const sortBy = sortOptions[sort] || { createdAt: -1 };
+
+      // Fetch all matching services
+      const services = await servicesCollection
+        .find(query)
+        .sort(sortBy)
+        .toArray();
+
+      res.status(200).send({
+        success: true,
+        message: 'Admin services fetched successfully.',
+        totalServices: services.length,
+        services,
+      });
+
+    } catch (error) {
+      console.error('Admin services fetch failed:', error);
+
+      res.status(500).send({
+        success: false,
+        message: 'Failed to fetch admin services.',
+      });
+    }
+  }
+);
+
+
 // http://localhost:5000/services/:id
 app.get("/services/:id", verifyToken, verifyActiveUser, async (req, res) => {
   try {
